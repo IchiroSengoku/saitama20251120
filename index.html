@@ -1,0 +1,243 @@
+import React, { useState, useMemo } from 'react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
+import { Upload, FileText, Printer, AlertCircle, CheckCircle, BarChart2, FileInput } from 'lucide-react';
+
+/**
+ * ユーザー提供データの一部（スニペット）をサンプルとして定義
+ * これにより、ファイル読み込み前でもツールの動作イメージを確認可能にする
+ */
+const SAMPLE_DATA = [
+  { age: "50代", gender: "男性", satisfaction: "大変満足", clarity: "とてもわかりやすかった", difficulty: "ちょうどよかった", anxiety: "大きく解消された", intent: "すぐにでも活用したい", useCases: ["Excelの関数やマクロの作成補助", "物品購入の際の仕様書作成など"], barriers: ["具体的な操作方法がまだ不安"], feedback: "実際に使う（アウトプット）事が出来たので、定着出来た。明日以降、使いながらスキルを上げたい。", requests: "" },
+  { age: "30代", gender: "男性", satisfaction: "大変満足", clarity: "とてもわかりやすかった", difficulty: "ちょうどよかった", anxiety: "ある程度解消された", intent: "すぐにでも活用したい", useCases: ["Excelの関数やマクロの作成補助"], barriers: ["個人情報やセキュリティへの懸念"], feedback: "", requests: "" },
+  { age: "20代", gender: "女性", satisfaction: "満足", clarity: "とてもわかりやすかった", difficulty: "ちょうどよかった", anxiety: "ある程度解消された", intent: "機会があれば活用したい", useCases: ["挨拶文や案内文の作成・推敲", "Excelの関数やマクロの作成補助", "メールの作成・添削"], barriers: ["どの業務に使って良いかの判断が難しい", "個人情報やセキュリティへの懸念"], feedback: "生成AIの使い方をしっかりと義務教育のうちに学びいい方向で使えたらもっと発展することができそうです。", requests: "" },
+  { age: "20代", gender: "女性", satisfaction: "大変満足", clarity: "わかりやすかった", difficulty: "ちょうどよかった", anxiety: "ある程度解消された", intent: "機会があれば活用したい", useCases: ["挨拶文や案内文の作成・推敲", "文章の要約"], barriers: ["どの業務に使って良いかの判断が難しい"], feedback: "", requests: "" },
+  { age: "30代", gender: "女性", satisfaction: "大変満足", clarity: "とてもわかりやすかった", difficulty: "ちょうどよかった", anxiety: "大きく解消された", intent: "すぐにでも活用したい", useCases: ["挨拶文や案内文の作成・推敲", "アイデア出し", "文章の要約", "誤字脱字のチェック・校正", "メールの作成・添削"], barriers: ["具体的な操作方法がまだ不安", "どの業務に使って良いかの判断が難しい"], feedback: "初めてプロンプトを入力しました。仕事やプライベートでも気軽に使ってみようと思えました。", requests: "" },
+];
+
+const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d', '#ffc658', '#8dd1e1'];
+
+const QUESTIONS = {
+  q1: "Q1. 年代構成",
+  q3: "Q3. 研修満足度",
+  q4: "Q4. 内容のわかりやすさ",
+  q6: "Q6. 不安の解消度",
+  q7: "Q7. 活用意欲",
+  q8: "Q8. 活用したい業務（複数回答）",
+  q9: "Q9. 感じているハードル（複数回答）",
+  q10: "Q10. 感想・自由記述",
+  q11: "Q11. 今後の要望"
+};
+
+export default function App() {
+  const [data, setData] = useState([]);
+  const [fileName, setFileName] = useState("");
+  const [isSample, setIsSample] = useState(false);
+
+  const loadSampleData = () => {
+    setData(SAMPLE_DATA);
+    setFileName("サンプルデータ（スニペットより抽出）");
+    setIsSample(true);
+  };
+
+  // CSVパーサー
+  const parseCSV = (text) => {
+    const lines = text.trim().split(/\r\n|\n/);
+    if (lines.length < 2) return [];
+    
+    const result = [];
+    for (let i = 1; i < lines.length; i++) {
+      // 簡易的なCSVパース処理（引用符対応）
+      const line = lines[i];
+      const row = [];
+      let inQuote = false;
+      let currentField = '';
+      
+      for (let j = 0; j < line.length; j++) {
+        const char = line[j];
+        if (char === '"') { inQuote = !inQuote; }
+        else if (char === ',' && !inQuote) {
+          row.push(currentField.trim());
+          currentField = '';
+        } else { currentField += char; }
+      }
+      row.push(currentField.trim());
+
+      if (row.length >= 11) {
+        result.push({
+          timestamp: row[0],
+          age: row[1],
+          gender: row[2],
+          satisfaction: row[3],
+          clarity: row[4],
+          difficulty: row[5],
+          anxiety: row[6],
+          intent: row[7],
+          useCases: row[8] ? row[8].replace(/^"|"$/g, '').split(/,|、/).map(s => s.trim()).filter(s=>s) : [],
+          barriers: row[9] ? row[9].replace(/^"|"$/g, '').split(/,|、/).map(s => s.trim()).filter(s=>s) : [],
+          feedback: row[10] ? row[10].replace(/^"|"$/g, '') : "",
+          requests: row[11] ? row[11].replace(/^"|"$/g, '') : "",
+        });
+      }
+    }
+    return result;
+  };
+
+  const handleFileUpload = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    setFileName(file.name);
+    setIsSample(false);
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      const parsedData = parseCSV(text);
+      setData(parsedData);
+    };
+    reader.readAsText(file);
+  };
+
+  const stats = useMemo(() => {
+    if (data.length === 0) return null;
+
+    const countByKey = (key) => {
+      const counts = {};
+      data.forEach(item => {
+        const val = item[key] || "無回答";
+        counts[val] = (counts[val] || 0) + 1;
+      });
+      // 満足度などの順序を整えるロジックを入れるとより良いが、今回は出現順
+      return Object.entries(counts).map(([name, value]) => ({ name, value }));
+    };
+
+    const countMultiple = (key) => {
+      const counts = {};
+      data.forEach(item => {
+        item[key].forEach(val => {
+          if(val) {
+             const cleanVal = val.trim();
+             counts[cleanVal] = (counts[cleanVal] || 0) + 1;
+          }
+        });
+      });
+      return Object.entries(counts)
+        .map(([name, value]) => ({ name, value }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 8); // 上位8件のみ表示
+    };
+
+    return {
+      total: data.length,
+      age: countByKey('age'),
+      satisfaction: countByKey('satisfaction'),
+      clarity: countByKey('clarity'),
+      anxiety: countByKey('anxiety'),
+      intent: countByKey('intent'),
+      useCases: countMultiple('useCases'),
+      barriers: countMultiple('barriers'),
+      feedbacks: data.filter(d => d.feedback).map(d => d.feedback),
+      requests: data.filter(d => d.requests).map(d => d.requests),
+    };
+  }, [data]);
+
+  const ChartCard = ({ title, data, type = "bar", colorIdx = 0 }) => (
+    <div className="bg-white p-4 rounded-lg border border-gray-200 break-inside-avoid shadow-sm">
+      <h4 className="text-sm font-bold text-gray-700 mb-3 border-l-4 border-blue-500 pl-2">{title}</h4>
+      <div className="h-48">
+        <ResponsiveContainer width="100%" height="100%">
+          {type === "pie" ? (
+            <PieChart>
+              <Pie
+                data={data}
+                cx="50%"
+                cy="50%"
+                innerRadius={40}
+                outerRadius={60}
+                paddingAngle={5}
+                dataKey="value"
+              >
+                {data.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                ))}
+              </Pie>
+              <Tooltip />
+              <Legend wrapperStyle={{fontSize: "10px"}} />
+            </PieChart>
+          ) : (
+            <BarChart data={data} layout="vertical" margin={{left:0, right:20, top:0, bottom:0}}>
+              <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+              <XAxis type="number" hide />
+              <YAxis dataKey="name" type="category" width={100} tick={{fontSize: 10}} interval={0} />
+              <Tooltip />
+              <Bar dataKey="value" fill={COLORS[colorIdx % COLORS.length]} barSize={15} radius={[0, 4, 4, 0]} />
+            </BarChart>
+          )}
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+
+  if (!data.length) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-6">
+        <div className="bg-white p-8 rounded-xl shadow-lg max-w-md w-full text-center border border-gray-100">
+          <div className="bg-blue-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+            <BarChart2 className="w-8 h-8 text-blue-600" />
+          </div>
+          <h2 className="text-xl font-bold text-gray-800 mb-2">アンケート集計ツール</h2>
+          <p className="text-sm text-gray-500 mb-8">CSVファイルを読み込んでレポートを作成します</p>
+          
+          <div className="space-y-4">
+            <button 
+              onClick={loadSampleData}
+              className="w-full py-3 px-4 bg-white border-2 border-blue-100 text-blue-600 font-semibold rounded-lg hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
+            >
+              <FileText className="w-4 h-4" />
+              サンプルデータを表示
+            </button>
+            
+            <div className="relative">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-gray-200"></div>
+              </div>
+              <div className="relative flex justify-center text-sm">
+                <span className="px-2 bg-white text-gray-500">または</span>
+              </div>
+            </div>
+
+            <label className="w-full py-3 px-4 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-md">
+              <Upload className="w-4 h-4" />
+              CSVファイルを選択
+              <input type="file" className="hidden" accept=".csv" onChange={handleFileUpload} />
+            </label>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-100 text-gray-800 pb-20 print:bg-white print:pb-0">
+      {/* ヘッダー */}
+      <header className="bg-white border-b border-gray-200 sticky top-0 z-10 print:hidden">
+        <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h1 className="font-bold text-lg text-gray-800">集計レポートプレビュー</h1>
+            {isSample && <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-0.5 rounded">サンプルデータ表示中</span>}
+          </div>
+          <button onClick={() => window.print()} className="text-sm bg-gray-800 text-white px-3 py-1.5 rounded flex items-center gap-2 hover:bg-gray-700">
+            <Printer className="w-4 h-4" /> 印刷 / PDF保存
+          </button>
+        </div>
+      </header>
+
+      {/* レポート本文 */}
+      <main className="max-w-4xl mx-auto bg-white shadow-lg my-8 p-8 print:shadow-none print:my-0 print:w-full print:max-w-none">
+        <div className="text-center mb-10 pb-6 border-b-2 border-gray-800">
+          <h1 className="text-2xl font-serif font-bold mb-2">生成AI活用研修 アンケート結果報告書</h1>
+          <p className="text-sm text-gray-600 text-right">集計日: {new Date().toLocaleDateString()}</p>
+          <p className="text-sm text-gray-600 text-right">データソース: {fileName}</p>
+        </div>
+
+        {/* サマリー数値 */}
+        <div className="grid grid-cols-3 gap-4 mb-8 bg
